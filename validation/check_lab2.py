@@ -6,12 +6,12 @@ from functools import partial
 from types import SimpleNamespace
 import torch
 from torch import nn
-n=json.load(open('lab2.ipynb'));ns={'torch':torch,'copy':copy,'partial':partial,'device':torch.device('cpu'),'plt':plt}
+n=json.load(open('lab2.ipynb'));ns={'torch':torch,'copy':copy,'partial':partial,'device':torch.device('cpu'),'plt':plt,'tqdm':lambda xs,**kwargs:xs}
 for c in n['cells']:
  if c['cell_type']!='code':continue
  s=''.join(c['source'])
- if any(t in s for t in ['def fine_grained_prune(', 'def get_magnitude_importance(', 'class WandaPruner:', 'def get_wanda_importance(', 'def test_fine_grained_prune(', 'def get_sparsity(']):
-  tree=ast.parse(s);tree.body=[x for x in tree.body if isinstance(x,(ast.FunctionDef,ast.ClassDef)) and x.name in ['fine_grained_prune','get_magnitude_importance','WandaPruner','get_wanda_importance','apply_structured_pruning','test_fine_grained_prune','get_sparsity']]
+ if any(t in s for t in ['def fine_grained_prune(', 'def get_magnitude_importance(', 'class WandaPruner:', 'def get_wanda_importance(', 'def test_fine_grained_prune(', 'def get_sparsity(', 'def evaluate(model):']):
+  tree=ast.parse(s);tree.body=[x for x in tree.body if isinstance(x,(ast.FunctionDef,ast.ClassDef)) and x.name in ['fine_grained_prune','get_magnitude_importance','WandaPruner','get_wanda_importance','apply_structured_pruning','test_fine_grained_prune','get_sparsity','evaluate']]
   exec(compile(tree,'lab2.ipynb','exec'),ns)
 class TinyMLP(nn.Module):
  def __init__(self):
@@ -25,6 +25,20 @@ class TinyModel(nn.Module):
  def forward(self,x):return self.model.layers[0].mlp(x)
 
 class Checks(unittest.TestCase):
+ def test_perplexity_window_boundary_and_token_weighting(self):
+  class KnownLoss:
+   device=torch.device('cpu')
+   def eval(self):return self
+   def __call__(self,input_ids,labels,attention_mask):
+    self.seen.extend(input_ids.flatten().tolist())
+    valid=labels[:,1:];valid=valid[valid!=-100].float()
+    return SimpleNamespace(loss=valid.mean()/1000)
+  model=KnownLoss();model.seen=[]
+  ns['test_encodings']=SimpleNamespace(input_ids=torch.arange(4100).reshape(1,-1))
+  got=ns['evaluate'](model)
+  self.assertLessEqual(max(model.seen),3999)
+  expected=torch.exp(torch.arange(1,4000).float().mean()/1000).item()
+  self.assertAlmostEqual(got,expected,places=5)
  def fixture(self):
   torch.manual_seed(13);m=TinyModel();x=torch.tensor([[[1.,2.,0.,-1.],[2.,0.,3.,1.],[0.,1.,2.,3.]]])
   ns['test_encodings']=SimpleNamespace(input_ids=x)
@@ -52,7 +66,7 @@ class Checks(unittest.TestCase):
   torch.testing.assert_close(got[0],expected)
   self.assertEqual(len(mlp.down_proj._forward_hooks),0)
  def test_structured_pruning_coupled_shapes(self):
-  m,x=self.fixture();sparse=ns['apply_structured_pruning','test_fine_grained_prune','get_sparsity'](m,{0:torch.tensor([1.,3.,2.])},.5)
+  m,x=self.fixture();sparse=ns['apply_structured_pruning','test_fine_grained_prune','get_sparsity','evaluate'](m,{0:torch.tensor([1.,3.,2.])},.5)
   mlp=sparse.model.layers[0].mlp
   self.assertEqual(mlp.gate_proj.out_features,2);self.assertEqual(mlp.up_proj.out_features,2);self.assertEqual(mlp.down_proj.in_features,2)
   self.assertEqual(m.model.layers[0].mlp.down_proj.in_features,3)
