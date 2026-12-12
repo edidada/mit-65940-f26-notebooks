@@ -1,0 +1,35 @@
+name: EML Lab3 original Q1 image-based design study
+on:
+  push:
+    branches: [edidada/mit-65940-f26-notebooks-labs]
+    paths: ['.github/workflows/lab3-design-study.yml', 'validation/run_lab3_design_study.py']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  original-vww-study:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    env:
+      OMP_NUM_THREADS: '2'
+      MPLBACKEND: Agg
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: '3.11'
+      - name: Fetch original source and supernet
+        run: python validation/fetch_lab3_assets.py
+      - name: Original BN calibration and eleven full VWW validations
+        shell: bash
+        run: |
+          set -euo pipefail
+          timeout --signal=INT --kill-after=60s 330m uv run --no-project --with 'torch==2.9.1+cpu' --with 'torchvision==0.24.1+cpu' --with numpy --with matplotlib --with tqdm --with thop --with onnx --with graphviz --index https://download.pytorch.org/whl/cpu --index-strategy unsafe-best-match python -u validation/run_lab3_design_study.py 2>&1 | tee lab3-design-study.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: eml-lab3-original-q1-design-study
+          path: |
+            lab3-design-results
+            lab3-design-study.log
+            lab3-predictor-results/asset-inventory.json
