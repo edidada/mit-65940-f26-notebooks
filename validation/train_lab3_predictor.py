@@ -1,5 +1,5 @@
 """Train the notebook predictor on the supplied accuracy dataset for all ten epochs."""
-import ast,json,os,random,shutil,subprocess,sys,traceback
+import ast,hashlib,json,os,random,subprocess,sys,traceback
 from pathlib import Path
 import numpy as np
 import torch
@@ -40,7 +40,14 @@ try:
     a=np.asarray(truth);b=np.asarray(predicted)
     assert a.shape==b.shape and np.isfinite(b).all()
     summary.update(status='predictor_training_completed',heldout_mae=float(np.abs(a-b).mean()),heldout_rmse=float(np.sqrt(np.square(a-b).mean())))
-    shutil.copyfile(ns['acc_pred_checkpoint_path'],out/'accuracy-predictor.pth')
+    # Export the model just trained, even if the course archive contains a pre-existing checkpoint.
+    torch.save(model.state_dict(),out/'accuracy-predictor.pth')
+    restored=ns['AccuracyPredictor'](ns['arch_encoder'],hidden_size=400,n_layers=3,device='cpu')
+    restored.load_state_dict(torch.load(out/'accuracy-predictor.pth',map_location='cpu',weights_only=True))
+    restored.eval()
+    probe=next(iter(valid_loader))[0].to('cpu')
+    with torch.inference_mode():torch.testing.assert_close(restored(probe),model(probe),rtol=0,atol=0)
+    summary.update(checkpoint_roundtrip_pass=True,checkpoint_sha256=hashlib.sha256((out/'accuracy-predictor.pth').read_bytes()).hexdigest(),asset_zip_sha256=json.loads((out/'asset-inventory.json').read_text())['zip_sha256'])
     (out/'heldout-predictions.json').write_text(json.dumps({'true_accuracy':truth,'predicted_accuracy':predicted})+'\n')
     fig,ax=plt.subplots(figsize=(6,6));ax.scatter(a,b,s=6,alpha=.3);low=min(a.min(),b.min());high=max(a.max(),b.max());ax.plot([low,high],[low,high],color='black',linestyle='--');ax.set(xlabel='Supplied held-out subnet accuracy',ylabel='Predicted accuracy',title='Lab3 original ten-epoch predictor; CPU adapter');fig.tight_layout();fig.savefig(out/'heldout-predictor.png',dpi=150);plt.close(fig)
     print(json.dumps(summary,indent=2),flush=True)
