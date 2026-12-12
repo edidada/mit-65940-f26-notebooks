@@ -65,7 +65,8 @@ class Checks(unittest.TestCase):
   tree=ast.parse(''.join(nb['cells'][88]['source']));outer=next(n for n in tree.body if isinstance(n,ast.FunctionDef) and n.name=='auto_scale_block');node=next(n for n in outer.body if isinstance(n,ast.FunctionDef))
   scope=dict(ns,w_bit=3,q_group_size=4);exec(compile(ast.Module(body=[node],type_ignores=[]),'lab4.ipynb:nested-scale-search','exec'),scope)
   torch.manual_seed(7);fc=nn.Linear(4,3);before=copy.deepcopy(fc.state_dict());x=torch.randn(2,5,4);x[:,:,0]=0
-  scales=scope['_search_module_scale'](fc,[fc],x)
+  # The nested helper inherits auto_scale_block's original @torch.no_grad context.
+  with torch.no_grad():scales=scope['_search_module_scale'](fc,[fc],x)
   self.assertEqual(scales.shape,(4,));self.assertTrue(torch.isfinite(scales).all() and (scales>0).all())
   for key,value in fc.state_dict().items():torch.testing.assert_close(value,before[key],rtol=0,atol=0)
   sx=x.reshape(-1,4).abs().mean(0);losses=[];oracle=[]
