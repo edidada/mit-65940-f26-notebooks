@@ -1,0 +1,33 @@
+name: EML Lab4 original OPT dense baseline
+on:
+  push:
+    branches: [edidada/mit-65940-f26-notebooks-labs]
+    paths: ['.github/workflows/lab4-baseline.yml', 'validation/run_lab4_baseline.py']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  baseline:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    env:
+      OMP_NUM_THREADS: '2'
+      HF_HUB_DISABLE_TELEMETRY: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: '3.11'
+      - name: Original OPT-1.3B FP32 and forty WikiText windows
+        shell: bash
+        run: |
+          set -euo pipefail
+          timeout --signal=INT --kill-after=60s 330m uv run --no-project --with 'torch==2.9.1+cpu' --with 'transformers==4.57.3' --with 'datasets==4.4.1' --with sentencepiece --with numpy --with tqdm --index https://download.pytorch.org/whl/cpu --index-strategy unsafe-best-match python validation/run_lab4_baseline.py 2>&1 | tee lab4-baseline.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: eml-lab4-real-opt-baseline
+          path: |
+            lab4-baseline-results
+            lab4-baseline.log
+          retention-days: 30
