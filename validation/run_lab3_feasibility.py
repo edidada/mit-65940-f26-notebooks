@@ -26,6 +26,9 @@ try:
     exec(compile(tree,'lab3.ipynb:23-cpu-adapter','exec'),ns)
     for i in [35,40]:exec(compile(''.join(nb['cells'][i]['source']),f'lab3.ipynb:{i}','exec'),ns)
     net=ns['ofa_network'];predictor=ns['AnalyticalEfficiencyPredictor'](net)
+    for name in ['__init__','set_active_subnet','get_active_subnet','sample_active_subnet']:
+        (out/('original-OFAMCUNets-'+name+'.py')).write_text(inspect.getsource(getattr(type(net),name)))
+    summary['runtime_structure']={name:getattr(net,name) for name in ['block_group_info','runtime_depth'] if hasattr(net,name)}
     summary.update(image_size_list=ns['image_size_list'],width_mult_list=net.width_mult_list,
                    base_depth=net.base_depth,depth_list=net.depth_list,
                    kernel_size_list=net.ks_list,expand_ratio_list=net.expand_ratio_list)
@@ -50,6 +53,30 @@ try:
             handles.append(module.register_forward_hook(lambda m,x,y,name=name:record(name,m,x,y)))
     with torch.inference_mode():subnet(torch.zeros(1,3,best['architecture']['image_size'],best['architecture']['image_size']))
     for handle in handles:handle.remove()
+    # Test every width/kernel/expansion choice at the minimum resolution and
+    # depth. The first variable block's expansion convolution precedes its
+    # stride-two depthwise convolution; kernel size cannot reduce its buffer.
+    prefix_cases=[]
+    for wid in range(len(net.width_mult_list)):
+        for kernel in net.ks_list:
+            for expansion in net.expand_ratio_list:
+                spec=copy.deepcopy(best['architecture'])
+                spec.update(image_size=min(ns['image_size_list']),wid=wid,
+                            ks=[kernel]*len(spec['ks']),e=[expansion]*len(spec['e']))
+                net.set_active_subnet(**spec);candidate=net.get_active_subnet().cpu().eval()
+                assert len(candidate.blocks)>=2
+                prefix=candidate.blocks[1].mobile_inverted_conv.inverted_bottleneck.conv
+                assert prefix.kernel_size==(1,1) and prefix.stride==(1,1)
+                buffers=[]
+                def prefix_hook(module,inputs,output):
+                    buffers.append(dict(input_shape=list(inputs[0].shape),output_shape=list(output.shape),
+                                        input_plus_output_elements=inputs[0].numel()+output.numel()))
+                handle=prefix.register_forward_hook(prefix_hook)
+                with torch.inference_mode():candidate(torch.zeros(1,3,spec['image_size'],spec['image_size']))
+                handle.remove();assert len(buffers)==1
+                prefix_cases.append(dict(wid=wid,kernel=kernel,expansion=expansion,**buffers[0]))
+    summary['first_variable_block_prefix_cases']=prefix_cases
+    summary['minimum_prefix_input_plus_output_KB']=min(c['input_plus_output_elements'] for c in prefix_cases)/1024
     summary.update(status='original_minimum_gene_grid_completed',A_witness=next((r for r in summary['results'] if r['meets_A']),None),
                    B_witness=next((r for r in summary['results'] if r['meets_B']),None),
                    smallest_profiled_candidate=best,smallest_candidate_conv_trace=trace,
