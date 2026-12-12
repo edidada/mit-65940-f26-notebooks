@@ -1,0 +1,33 @@
+name: EML Lab4 original OPT quantization comparisons
+on:
+  push:
+    branches: [edidada/mit-65940-f26-notebooks-labs]
+    paths: ['.github/workflows/lab4-quantization.yml', 'validation/run_lab4_quantization.py']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  original-comparisons:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    env:
+      OMP_NUM_THREADS: '2'
+      HF_HUB_DISABLE_TELEMETRY: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: '3.11'
+      - name: Original calibration and eight forty-window evaluations
+        shell: bash
+        run: |
+          set -euo pipefail
+          timeout --signal=INT --kill-after=60s 330m uv run --no-project --with 'torch==2.9.1+cpu' --with 'transformers==4.57.3' --with 'datasets==4.4.1' --with sentencepiece --with numpy --with tqdm --index https://download.pytorch.org/whl/cpu --index-strategy unsafe-best-match python -u validation/run_lab4_quantization.py 2>&1 | tee lab4-quantization.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: eml-lab4-original-quantization-comparisons
+          path: |
+            lab4-quantization-results
+            lab4-quantization.log
+          retention-days: 30
