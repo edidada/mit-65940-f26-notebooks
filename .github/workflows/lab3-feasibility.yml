@@ -1,0 +1,32 @@
+name: EML Lab3 original Q10 subnet feasibility
+on:
+  push:
+    branches: [edidada/mit-65940-f26-notebooks-labs]
+    paths: ['.github/workflows/lab3-feasibility.yml', 'validation/run_lab3_feasibility.py']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  original-efficiency:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: '3.11'
+      - name: Fetch original code and supernet
+        run: python validation/fetch_lab3_assets.py
+      - name: Original minimum-gene efficiency grid and convolution trace
+        shell: bash
+        run: |
+          set -euo pipefail
+          uv run --no-project --with 'torch==2.9.1+cpu' --with 'torchvision==0.24.1+cpu' --with numpy --with matplotlib --with tqdm --with thop --with onnx --with graphviz --index https://download.pytorch.org/whl/cpu --index-strategy unsafe-best-match python -u validation/run_lab3_feasibility.py 2>&1 | tee lab3-feasibility.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: eml-lab3-original-q10-feasibility
+          path: |
+            lab3-feasibility-results
+            lab3-feasibility.log
+            lab3-predictor-results/asset-inventory.json
