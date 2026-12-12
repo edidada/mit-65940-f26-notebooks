@@ -1,0 +1,22 @@
+name: EML Lab5 official assignment documents
+on:
+  push:
+    branches: [edidada/mit-65940-f26-notebooks-labs]
+    paths: ['.github/workflows/lab5-documents.yml', 'validation/fetch_lab5_documents.py']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  fetch:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch public original documents and extract requirements
+        run: python validation/fetch_lab5_documents.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: eml-lab5-official-documents
+          path: lab5-official-documents
+          retention-days: 30
