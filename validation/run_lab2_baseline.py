@@ -32,7 +32,7 @@ try:
     torch.manual_seed(0)
     torch.set_num_threads(2)
     notebook = json.loads(Path('lab2.ipynb').read_text(encoding='utf-8'))
-    namespace = dict(torch=torch, Dataset=Dataset, load_dataset=load_dataset,
+    namespace = dict(torch=torch, nn=torch.nn, Dataset=Dataset, load_dataset=load_dataset,
                      AutoModelForCausalLM=AutoModelForCausalLM, AutoTokenizer=AutoTokenizer,
                      tqdm=tqdm, device='cpu')
     selected = {'LMDataset', 'get_wikitext_data', 'load_model_tokenizer', 'evaluate',
