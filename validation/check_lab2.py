@@ -1,15 +1,60 @@
-import ast,json,unittest
+import ast,json,unittest,copy
+from functools import partial
 from types import SimpleNamespace
 import torch
 from torch import nn
-n=json.load(open('lab2.ipynb'));ns={'torch':torch}
+n=json.load(open('lab2.ipynb'));ns={'torch':torch,'copy':copy,'partial':partial,'device':torch.device('cpu')}
 for c in n['cells']:
  if c['cell_type']!='code':continue
  s=''.join(c['source'])
- if 'def fine_grained_prune(' in s or 'def get_magnitude_importance(' in s:
-  tree=ast.parse(s);tree.body=[x for x in tree.body if isinstance(x,ast.FunctionDef) and x.name in ['fine_grained_prune','get_magnitude_importance']]
+ if any(t in s for t in ['def fine_grained_prune(', 'def get_magnitude_importance(', 'class WandaPruner:', 'def get_wanda_importance(']):
+  tree=ast.parse(s);tree.body=[x for x in tree.body if isinstance(x,(ast.FunctionDef,ast.ClassDef)) and x.name in ['fine_grained_prune','get_magnitude_importance','WandaPruner','get_wanda_importance','apply_structured_pruning']]
   exec(compile(tree,'lab2.ipynb','exec'),ns)
+class TinyMLP(nn.Module):
+ def __init__(self):
+  super().__init__();self.gate_proj=nn.Linear(4,3,bias=False);self.up_proj=nn.Linear(4,3,bias=False);self.down_proj=nn.Linear(3,4,bias=False)
+ def forward(self,x):return self.down_proj(self.gate_proj(x).relu()*self.up_proj(x))
+class TinyModel(nn.Module):
+ def __init__(self):
+  super().__init__();self.model=nn.Module();self.model.layers=nn.ModuleList([nn.Module()]);self.model.layers[0].mlp=TinyMLP()
+ @property
+ def device(self):return next(self.parameters()).device
+ def forward(self,x):return self.model.layers[0].mlp(x)
+
 class Checks(unittest.TestCase):
+ def fixture(self):
+  torch.manual_seed(13);m=TinyModel();x=torch.tensor([[[1.,2.,0.,-1.],[2.,0.,3.,1.],[0.,1.,2.,3.]]])
+  ns['test_encodings']=SimpleNamespace(input_ids=x)
+  ns['get_wikitext_data']=lambda tokenizer,split:SimpleNamespace(input_ids=x)
+  return m,x
+ def test_wanda_masks_and_application(self):
+  m,x=self.fixture();mlp=m.model.layers[0].mlp
+  with torch.no_grad():down_input=mlp.gate_proj(x).relu()*mlp.up_proj(x)
+  masks=ns['WandaPruner'].prune(m,None,[.5],3)
+  for label,inp in [('gate_proj',x),('up_proj',x),('down_proj',down_input)]:
+   layer=getattr(mlp,label);score=layer.weight.detach().abs()*inp.square().sum((0,1)).sqrt()
+   expected=torch.ones_like(score,dtype=torch.bool)
+   for row in range(score.shape[0]):
+    ranked=sorted(range(score.shape[1]),key=lambda col:(float(score[row,col]),col))
+    for col in ranked[:score.shape[1]//2]:expected[row,col]=False
+   torch.testing.assert_close(masks['model.layers.0.mlp.'+label+'.weight'],expected)
+   self.assertEqual(len(layer._forward_hooks),0)
+  pruner=object.__new__(ns['WandaPruner']);pruner.masks=masks;pruner.apply(m)
+  for name,weight in m.named_parameters():self.assertTrue((weight[~masks[name]]==0).all())
+ def test_wanda_channel_scores(self):
+  m,x=self.fixture();mlp=m.model.layers[0].mlp
+  with torch.no_grad():activations=mlp.gate_proj(x).relu()*mlp.up_proj(x)
+  expected=(mlp.down_proj.weight.detach().square().sum(0)*activations.square().sum((0,1))).sqrt()
+  got=ns['get_wanda_importance'](m,None,3)
+  torch.testing.assert_close(got[0],expected)
+  self.assertEqual(len(mlp.down_proj._forward_hooks),0)
+ def test_structured_pruning_coupled_shapes(self):
+  m,x=self.fixture();sparse=ns['apply_structured_pruning'](m,{0:torch.tensor([1.,3.,2.])},.5)
+  mlp=sparse.model.layers[0].mlp
+  self.assertEqual(mlp.gate_proj.out_features,2);self.assertEqual(mlp.up_proj.out_features,2);self.assertEqual(mlp.down_proj.in_features,2)
+  self.assertEqual(m.model.layers[0].mlp.down_proj.in_features,3)
+  self.assertEqual(tuple(sparse(x).shape),tuple(x.shape));self.assertTrue(torch.isfinite(sparse(x)).all())
+
  def test_magnitude_pruning(self):
   fn=ns['fine_grained_prune'];x=torch.tensor([-4.,1.,-2.,3.]);mask=fn(x,.5)
   torch.testing.assert_close(x,torch.tensor([-4.,0.,0.,3.]))
