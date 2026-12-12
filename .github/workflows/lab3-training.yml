@@ -1,0 +1,39 @@
+name: EML Lab3 original accuracy dataset training
+on:
+  push:
+    branches: [edidada/mit-65940-f26-notebooks-labs]
+    paths: ['.github/workflows/lab3-training.yml', 'validation/fetch_lab3_assets.py', 'validation/train_lab3_predictor.py']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  train:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      OMP_NUM_THREADS: '2'
+      MPLBACKEND: Agg
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: '3.11'
+      - name: Original course code and accuracy dataset archive
+        shell: bash
+        run: |
+          set -euo pipefail
+          python validation/fetch_lab3_assets.py 2>&1 | tee lab3-assets.log
+      - name: Original ten epoch predictor training with CPU device adapter
+        shell: bash
+        run: |
+          set -euo pipefail
+          uv run --no-project --with 'torch==2.9.1+cpu' --with 'torchvision==0.24.1+cpu' --with numpy --with matplotlib --with tqdm --with thop --with onnx --with graphviz --index https://download.pytorch.org/whl/cpu --index-strategy unsafe-best-match python validation/train_lab3_predictor.py 2>&1 | tee lab3-training.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: eml-lab3-predictor-training
+          path: |
+            lab3-predictor-results
+            lab3-assets.log
+            lab3-training.log
+          retention-days: 30
