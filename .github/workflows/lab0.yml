@@ -19,8 +19,8 @@ jobs:
       - shell: bash
         run: |
           set -euo pipefail
-          uv run --no-project --with 'torch==2.9.1+cpu' --index https://download.pytorch.org/whl/cpu python validation/check_lab0.py 2>&1 | tee lab0-checks.log
-          uv run --no-project --with 'torch==2.9.1+cpu' --index https://download.pytorch.org/whl/cpu python validation/check_lab2.py 2>&1 | tee lab2-checks.log
+          uv run --no-project --with 'torch==2.9.1+cpu' --with matplotlib --index https://download.pytorch.org/whl/cpu python validation/check_lab0.py 2>&1 | tee lab0-checks.log
+          uv run --no-project --with 'torch==2.9.1+cpu' --with matplotlib --index https://download.pytorch.org/whl/cpu python validation/check_lab2.py 2>&1 | tee lab2-checks.log
       - uses: actions/upload-artifact@v4
         if: always()
         with:

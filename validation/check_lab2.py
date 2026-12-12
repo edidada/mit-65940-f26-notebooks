@@ -1,14 +1,17 @@
-import ast,json,unittest,copy
+import ast,json,unittest,copy,io,contextlib
+import matplotlib
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
 from functools import partial
 from types import SimpleNamespace
 import torch
 from torch import nn
-n=json.load(open('lab2.ipynb'));ns={'torch':torch,'copy':copy,'partial':partial,'device':torch.device('cpu')}
+n=json.load(open('lab2.ipynb'));ns={'torch':torch,'copy':copy,'partial':partial,'device':torch.device('cpu'),'plt':plt}
 for c in n['cells']:
  if c['cell_type']!='code':continue
  s=''.join(c['source'])
- if any(t in s for t in ['def fine_grained_prune(', 'def get_magnitude_importance(', 'class WandaPruner:', 'def get_wanda_importance(']):
-  tree=ast.parse(s);tree.body=[x for x in tree.body if isinstance(x,(ast.FunctionDef,ast.ClassDef)) and x.name in ['fine_grained_prune','get_magnitude_importance','WandaPruner','get_wanda_importance','apply_structured_pruning']]
+ if any(t in s for t in ['def fine_grained_prune(', 'def get_magnitude_importance(', 'class WandaPruner:', 'def get_wanda_importance(', 'def test_fine_grained_prune(', 'def get_sparsity(']):
+  tree=ast.parse(s);tree.body=[x for x in tree.body if isinstance(x,(ast.FunctionDef,ast.ClassDef)) and x.name in ['fine_grained_prune','get_magnitude_importance','WandaPruner','get_wanda_importance','apply_structured_pruning','test_fine_grained_prune','get_sparsity']]
   exec(compile(tree,'lab2.ipynb','exec'),ns)
 class TinyMLP(nn.Module):
  def __init__(self):
@@ -49,12 +52,19 @@ class Checks(unittest.TestCase):
   torch.testing.assert_close(got[0],expected)
   self.assertEqual(len(mlp.down_proj._forward_hooks),0)
  def test_structured_pruning_coupled_shapes(self):
-  m,x=self.fixture();sparse=ns['apply_structured_pruning'](m,{0:torch.tensor([1.,3.,2.])},.5)
+  m,x=self.fixture();sparse=ns['apply_structured_pruning','test_fine_grained_prune','get_sparsity'](m,{0:torch.tensor([1.,3.,2.])},.5)
   mlp=sparse.model.layers[0].mlp
   self.assertEqual(mlp.gate_proj.out_features,2);self.assertEqual(mlp.up_proj.out_features,2);self.assertEqual(mlp.down_proj.in_features,2)
   self.assertEqual(m.model.layers[0].mlp.down_proj.in_features,3)
   self.assertEqual(tuple(sparse(x).shape),tuple(x.shape));self.assertTrue(torch.isfinite(sparse(x)).all())
 
+ def test_original_public_pruning_checks(self):
+  output=io.StringIO()
+  with contextlib.redirect_stdout(output):
+   ns['test_fine_grained_prune']()
+   ns['test_fine_grained_prune'](target_sparsity=.6,target_nonzeros=10)
+  self.assertEqual(output.getvalue().count('* Test passed.'),2)
+  self.assertNotIn('* Test failed.',output.getvalue());plt.close('all')
  def test_magnitude_pruning(self):
   fn=ns['fine_grained_prune'];x=torch.tensor([-4.,1.,-2.,3.]);mask=fn(x,.5)
   torch.testing.assert_close(x,torch.tensor([-4.,0.,0.,3.]))
