@@ -66,7 +66,7 @@ class Checks(unittest.TestCase):
   torch.testing.assert_close(got[0],expected)
   self.assertEqual(len(mlp.down_proj._forward_hooks),0)
  def test_structured_pruning_coupled_shapes(self):
-  m,x=self.fixture();sparse=ns['apply_structured_pruning','test_fine_grained_prune','get_sparsity','evaluate'](m,{0:torch.tensor([1.,3.,2.])},.5)
+  m,x=self.fixture();sparse=ns['apply_structured_pruning'](m,{0:torch.tensor([1.,3.,2.])},.5)
   mlp=sparse.model.layers[0].mlp
   self.assertEqual(mlp.gate_proj.out_features,2);self.assertEqual(mlp.up_proj.out_features,2);self.assertEqual(mlp.down_proj.in_features,2)
   self.assertEqual(m.model.layers[0].mlp.down_proj.in_features,3)
