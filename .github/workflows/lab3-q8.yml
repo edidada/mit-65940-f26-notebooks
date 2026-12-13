@@ -1,8 +1,5 @@
 name: EML Lab3 original Q8 four-constraint tuning comparison
 on:
-  push:
-    branches: [edidada/mit-65940-f26-notebooks-labs]
-    paths: ['.github/workflows/lab3-q8.yml', 'validation/run_lab3_q8.py']
   workflow_dispatch:
 permissions:
   contents: read

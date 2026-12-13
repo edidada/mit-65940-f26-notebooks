@@ -6,7 +6,8 @@ import torch
 from torch import nn
 from torchvision import datasets,transforms
 from tqdm import tqdm
-repo=Path.cwd();out=repo/'lab3-q8-results';out.mkdir(exist_ok=True)
+repo=Path.cwd();random_study=os.environ.get('LAB3_SEARCH_MODE')=='random'
+out=repo/('lab3-random-results' if random_study else 'lab3-q8-results');out.mkdir(exist_ok=True)
 summary={'source_sha':subprocess.check_output(['git','rev-parse','HEAD'],text=True).strip(),'device':'cpu','seed':1,'formal_submission':False,'results':[]}
 try:
     random.seed(1);np.random.seed(1);torch.manual_seed(1);torch.set_num_threads(2)
@@ -50,16 +51,22 @@ try:
         values=[ast.literal_eval(node.value) for node in tree.body if isinstance(node,ast.Assign) and any(isinstance(target,ast.Name) and target.id=='evo_params' for target in node.targets)]
         assert len(values)==1
         return values[0]
-    configurations={'original_weak':original_params(62),'q9_tuned':original_params(64)}
-    assert configurations['original_weak']!=configurations['q9_tuned']
-    summary.update(configurations=configurations,scope='Q8 original four constraints, weak and Q9-tuned configurations; full original VWW validation for every selected subnet.')
+    weak_params={'arch_mutate_prob':0.1,'resolution_mutate_prob':0.1,'population_size':10,
+                 'max_time_budget':10,'parent_ratio':0.1,'mutation_ratio':0.1}
+    configurations=({'original_random':{'n_subnets':300}} if random_study else
+                    {'original_weak':weak_params,'q9_tuned':original_params(64)})
+    summary.update(configurations=configurations,
+                   weak_configuration_source='Original cell62 before tuning, verified in source 743b2e06a92ba267f0bbd4017e08a3a002663ab6.',
+                   scope=('Original cell57 four constraints, 300 random candidates each; full original VWW validation.' if random_study else
+                          'Q8 original four constraints, weak and Q9-tuned configurations; full original VWW validation for every selected subnet.'))
     constraints=[('macs_50',{'millionMACs':50}),('macs_100',{'millionMACs':100}),('memory_256',{'KBPeakMemory':256}),('memory_512',{'KBPeakMemory':512})]
     for constraint_name,constraint in constraints:
         for configuration,params in configurations.items():
             random.seed(1);np.random.seed(1);torch.manual_seed(1)
-            agent=ns['EvolutionSearcher'](efficiency,predictor,**params)
+            agent=(ns['RandomSearcher'](efficiency,predictor) if random_study else
+                   ns['EvolutionSearcher'](efficiency,predictor,**params))
             started=time.monotonic()
-            with torch.inference_mode():best=agent.run_search(constraint)
+            with torch.inference_mode():best=agent.run_search(constraint,**params) if random_study else agent.run_search(constraint)
             search_seconds=time.monotonic()-started
             measured=efficiency.get_efficiency(best[1]);assert efficiency.satisfy_constraint(measured,constraint)
             ns['ofa_network'].set_active_subnet(**best[1]);subnet=ns['ofa_network'].get_active_subnet().to('cpu')
@@ -74,9 +81,10 @@ try:
             summary['results'].append(result);(out/'summary.json').write_text(json.dumps(summary,indent=2)+'\n')
             print('ORIGINAL_Q8_REAL_VWW_RESULT',json.dumps(result),flush=True)
             torch.save(subnet.state_dict(),out/(constraint_name+'-'+configuration+'-subnet.pth'))
-    assert len(summary['results'])==8
-    summary.update(status='eight_original_q8_search_validation_cases_completed',helper_cuda_adapter_calls=len(adapted_cuda_calls),
-                   limitation='One seed. Joint budget/parameter changes are a configuration comparison, not isolated causal attribution to one hyperparameter or proof of globally optimal tuning.')
+    assert len(summary['results'])==(4 if random_study else 8)
+    summary.update(status=('four_original_random_search_validation_cases_completed' if random_study else
+                           'eight_original_q8_search_validation_cases_completed'),helper_cuda_adapter_calls=len(adapted_cuda_calls),
+                   limitation='One seed. Search results are not proof of globally optimal tuning; joint parameter/budget comparisons cannot isolate a causal hyperparameter effect.')
 except Exception as e:
     summary.update(status='failed',error_type=type(e).__name__,error=str(e));traceback.print_exc();raise
 finally:
