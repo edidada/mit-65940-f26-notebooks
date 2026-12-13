@@ -1,0 +1,34 @@
+name: EML Lab4 original quantization figures
+on:
+  push:
+    branches: [edidada/mit-65940-f26-notebooks-labs]
+    paths: ['.github/workflows/lab4-plots.yml', 'validation/run_lab4_plots.py']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  original-plots:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      OMP_NUM_THREADS: '2'
+      MPLBACKEND: Agg
+      HF_HUB_DISABLE_TELEMETRY: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: '3.11'
+      - name: Unchanged public fixtures and original layer-10 histograms
+        shell: bash
+        run: |
+          set -euo pipefail
+          timeout --signal=INT --kill-after=60s 50m uv run --no-project --with 'torch==2.9.1+cpu' --with 'transformers==4.57.3' --with matplotlib --with numpy --index https://download.pytorch.org/whl/cpu --index-strategy unsafe-best-match python -u validation/run_lab4_plots.py 2>&1 | tee lab4-plots.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: eml-lab4-original-quantization-figures
+          path: |
+            lab4-plot-results
+            lab4-plots.log
+          retention-days: 30
